@@ -8,6 +8,8 @@ Found two ways, together:
 - The UI-made files (``automations.yaml``, ``scripts.yaml``,
   ``scenes.yaml``), read item by item (in the executor), which also catches
   IDs inside templates.
+- Dashboards: each one's config as the dashboard itself loads it (read only),
+  so cards that show a renamed entity are listed too.
 
 This module only **finds** and **lists**. It never writes a file, never
 reloads anything, and never changes another integration's config entry.
@@ -30,6 +32,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .names import uses_entity_ids
@@ -96,6 +99,34 @@ class _UiItem:
 class Found:
     references: list[Reference] = field(default_factory=list)
     area_targets: list[AreaTarget] = field(default_factory=list)
+
+
+_UI_CACHE: HassKey[tuple[tuple[Any, ...], list[_UiItem]]] = HassKey(
+    f"{DOMAIN}_ui_items"
+)
+
+
+def _ui_files_stamp(config_dir: str) -> tuple[Any, ...]:
+    """When each UI-made file (and secrets.yaml) last changed, and its size."""
+    stamp: list[Any] = []
+    for filename in (*UI_FILES.values(), "secrets.yaml"):
+        try:
+            stat = (Path(config_dir) / filename).stat()
+        except OSError:
+            stamp.append(None)
+        else:
+            stamp.append((stat.st_mtime_ns, stat.st_size))
+    return tuple(stamp)
+
+
+def _read_ui_items_cached(
+    config_dir: str, cached: tuple[tuple[Any, ...], list[_UiItem]] | None
+) -> tuple[tuple[Any, ...], list[_UiItem]]:
+    """The UI-made items, parsed again only when a file changed. Executor."""
+    stamp = _ui_files_stamp(config_dir)
+    if cached is not None and cached[0] == stamp:
+        return cached
+    return stamp, _read_ui_items(config_dir)
 
 
 def _read_ui_items(config_dir: str) -> list[_UiItem]:
@@ -190,6 +221,45 @@ def _area_lookups(hass: HomeAssistant, area_id: str) -> list[tuple[str, str]]:
     return found
 
 
+async def _dashboard_refs(hass: HomeAssistant, old_ids: list[str]) -> list[Reference]:
+    """Dashboards whose cards use ``old_ids``. Read only.
+
+    ``item_id`` is the dashboard's URL path, so the panel links to it.
+    Dashboards made in the UI are ``in_editor``; YAML dashboards are changed by
+    hand. The auto-generated default dashboard has no config and follows
+    renames by itself.
+    """
+    if "lovelace" not in hass.config.components:
+        return []
+    try:
+        from homeassistant.components.lovelace.const import LOVELACE_DATA  # noqa: PLC0415
+
+        dashboards = dict(hass.data[LOVELACE_DATA].dashboards)
+    except Exception:  # noqa: BLE001 - no dashboards to check only means fewer hints
+        _LOGGER.debug("Could not list dashboards", exc_info=True)
+        return []
+    refs: list[Reference] = []
+    for url_path, dashboard in dashboards.items():
+        try:
+            config = await dashboard.async_load(False)
+        except Exception:  # noqa: BLE001 - auto-generated, or a broken YAML file
+            continue
+        text = json.dumps(config, default=str, ensure_ascii=False)
+        if not (uses := uses_entity_ids(text, old_ids)):
+            continue
+        info = getattr(dashboard, "config", None) or {}
+        refs.append(
+            Reference(
+                kind="dashboard",
+                name=str(info.get("title") or "Overview"),
+                uses=uses,
+                in_editor=dashboard.mode == "storage",
+                item_id=url_path or "lovelace",
+            )
+        )
+    return refs
+
+
 async def async_find(
     hass: HomeAssistant,
     old_ids: list[str],
@@ -204,9 +274,13 @@ async def async_find(
     """
     found = Found()
     if old_ids:
-        items = await hass.async_add_executor_job(
-            _read_ui_items, hass.config.config_dir
+        # A preview and the move right after it read the same files: parse
+        # them again only when one of them changed.
+        cached = await hass.async_add_executor_job(
+            _read_ui_items_cached, hass.config.config_dir, hass.data.get(_UI_CACHE)
         )
+        hass.data[_UI_CACHE] = cached
+        items = cached[1]
         by_entity: dict[str, Reference] = {}
         ui_entities: set[str] = set()
         for item in items:
@@ -261,6 +335,7 @@ async def async_find(
                         domain=entry.domain,
                     )
                 )
+        found.references.extend(await _dashboard_refs(hass, old_ids))
     seen: set[tuple[str, bool]] = set()
     areas = [(a, True) for a in sorted(from_areas)]
     if to_area is not None:

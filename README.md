@@ -91,13 +91,13 @@ Entities that show their device's name (most do) have no name of their own, so o
 
 Changing an entity ID breaks anything that still uses the old one. Before the move, Move Device lists:
 
-- **Needs updating in the editor**: automations, scripts and scenes made in the Home Assistant editor that use an entity ID that's changing, including IDs inside templates. Each shows the old and new entity ID, and **Open in the editor** opens it so you can change the ID and save.
-- **Change by hand**: helpers (groups, template helpers and other integrations' settings) that mention an old entity ID, and automations, scripts and scenes written in your own YAML files or packages. Change the entity ID where they're set up.
+- **Needs updating in the editor**: automations, scripts and scenes made in the Home Assistant editor that use an entity ID that's changing, including IDs inside templates, and dashboards with cards that show one. Each shows the old and new entity ID, and **Open in the editor** opens it so you can change the ID and save (for a dashboard, choose **Edit dashboard** and update the cards).
+- **Change by hand**: helpers (groups, template helpers and other integrations' settings) that mention an old entity ID, and automations, scripts, scenes and dashboards written in your own YAML files or packages. Change the entity ID where they're set up.
 - **Area targets**: automations and scripts that target the old or the new area. They don't break, but a device that moves out of an area is no longer included when they run, and one that moves in is.
 
 Move Device doesn't change any of these for you. After the move, the same lists are shown again, with the new entity IDs, so you can work through them.
 
-Dashboards aren't checked. Look over any cards that show the moved devices.
+The auto-generated Overview dashboard isn't listed: it follows the new entity IDs by itself.
 
 ## Things to know
 

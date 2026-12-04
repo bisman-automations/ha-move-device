@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- **Dashboards are checked too.** Before and after a move, dashboards with cards that show an entity whose ID is changing are listed with the old and new entity ID. Dashboards made in Home Assistant link straight to the dashboard; YAML dashboards are listed to change by hand. As with automations, Move Device never edits a dashboard.
+
+### Changed
+
+- **New areas and devices show up without reopening the page.** An area or device added or renamed while Move Device is open now appears in its lists straight away. The page waits until you leave a text box before it refreshes.
+- **Searching is smoother.** The device list now updates once you pause typing instead of redrawing the whole page on every key.
+- **The move right after a preview is quicker.** Move Device no longer reads your automations, scripts and scenes files again when they haven't changed since the preview.
+
 ## [0.2.3] - 2026-11-27
 
 ### Changed
@@ -48,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **See what uses the old entity IDs.** Automations, scripts and scenes (including templates), helpers, and automations that target the old or new area are listed with links before the move and again after it.
 - **Update automations, scripts and scenes for you.** Ones made in the Home Assistant editor can be updated to the new entity IDs and reloaded, with a copy of each changed file saved first.
 
+[0.3.0]: https://github.com/bisman-automations/ha-move-device/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/bisman-automations/ha-move-device/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/bisman-automations/ha-move-device/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/bisman-automations/ha-move-device/compare/v0.2.0...v0.2.1

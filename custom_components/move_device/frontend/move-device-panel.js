@@ -17,15 +17,19 @@ const esc = (value) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 
+const SEARCH_DELAY_MS = 150;
+
 const KIND_LABEL = {
   automation: "Automation",
   script: "Script",
   scene: "Scene",
   helper: "Helper",
+  dashboard: "Dashboard",
 };
 
 const editUrl = (ref) => {
   if (ref.kind === "helper") return `/config/integrations/integration/${ref.domain}`;
+  if (ref.kind === "dashboard") return `/${ref.item_id}`;
   if (ref.item_id) return `/config/${ref.kind}/edit/${ref.item_id}`;
   return null;
 };
@@ -54,12 +58,41 @@ class MoveDevicePanel extends HTMLElement {
     this._error = "";
     this._result = null;
     this.attachShadow({ mode: "open" });
+    this._stale = false;
+    this.shadowRoot.addEventListener("focusout", () => {
+      if (this._stale) setTimeout(() => this._registriesChanged(), 0);
+    });
   }
 
   set hass(hass) {
-    const first = !this._hass;
+    const old = this._hass;
     this._hass = hass;
-    if (first) this._render();
+    if (!old) {
+      this._render();
+      return;
+    }
+    // A new or renamed area or device shows up without reopening the page.
+    // State changes elsewhere in the home don't redraw anything.
+    if (old.areas !== hass.areas || old.devices !== hass.devices) this._registriesChanged();
+  }
+
+  _searchFor(text) {
+    // Redraw once typing pauses, not on every key: each redraw rebuilds the
+    // whole page, the device list and any preview with it.
+    this._search = text;
+    clearTimeout(this._searchTimer);
+    this._searchTimer = setTimeout(() => this._render(), SEARCH_DELAY_MS);
+  }
+
+  _registriesChanged() {
+    // Don't redraw under someone typing: catch up when they leave the box.
+    const focused = this.shadowRoot?.activeElement;
+    if (focused && focused.tagName === "INPUT" && focused.type !== "checkbox") {
+      this._stale = true;
+      return;
+    }
+    this._stale = false;
+    this._render();
   }
 
   get hass() {
@@ -347,7 +380,7 @@ class MoveDevicePanel extends HTMLElement {
       ${refs.length
         ? `<p class="muted">Move Device doesn't change these. After the move, open each one and switch it to the new entity ID. They're listed again when the move is done.</p>
           ${this._renderRefs(refs, (id) => renames[id])}`
-        : `<p class="muted">Nothing found using the entity IDs that change. Dashboards aren't checked: look over any cards that show these devices.</p>`}
+        : `<p class="muted">Nothing found using the entity IDs that change.</p>`}
       ${(p.area_targets || []).length
         ? `<h3>Area targets</h3><ul class="refs">${p.area_targets
             .map(
@@ -392,12 +425,12 @@ class MoveDevicePanel extends HTMLElement {
     };
     return `${editor.length
         ? `<h3><span class="badge warn">Needs updating in the editor</span> ${editor.length}</h3>
-          <p class="muted">Made in the Home Assistant editor. Open each one and change the old entity ID to the new one, then save.</p>
+          <p class="muted">Made in the Home Assistant editor. Open each one and change the old entity ID to the new one, then save. For a dashboard, open it, choose Edit dashboard and update the cards.</p>
           <ul class="refs">${editor.map((r) => item(r, "warn", "Open in the editor")).join("")}</ul>`
         : ""}
       ${byHand.length
         ? `<h3><span class="badge">Change by hand</span> ${byHand.length}</h3>
-          <p class="muted">Helpers, and automations, scripts or scenes kept in your own YAML files (packages or includes). Change the entity ID where they're set up.</p>
+          <p class="muted">Helpers, and automations, scripts, scenes or dashboards kept in your own YAML files (packages or includes). Change the entity ID where they're set up.</p>
           <ul class="refs">${byHand.map((r) => item(r, "", r.kind === "helper" ? "Open the integration" : "Open")).join("")}</ul>`
         : ""}`;
   }
@@ -414,7 +447,7 @@ class MoveDevicePanel extends HTMLElement {
         ? `<p><strong>Still using the old entity IDs.</strong> Move Device didn't change these; update each one to the new entity ID.</p>
           ${this._renderRefs(refs, (id) => renamed[id])}`
         : r.renamed_entities.length
-          ? `<p class="muted">Nothing found that uses the old entity IDs. Dashboards aren't checked: look over any cards that show these devices.</p>`
+          ? `<p class="muted">Nothing found that uses the old entity IDs.</p>`
           : ""}
       <button class="link" data-act="dismiss">Done</button>
     </section>`;
@@ -429,10 +462,7 @@ class MoveDevicePanel extends HTMLElement {
       this._fromArea = ev.target.value;
       this._render();
     });
-    on('[data-key="search"]', "input", (ev) => {
-      this._search = ev.target.value;
-      this._render();
-    });
+    on('[data-key="search"]', "input", (ev) => this._searchFor(ev.target.value));
     on("[data-device]", "change", (ev) => {
       const id = ev.target.dataset.device;
       if (ev.target.checked) this._selected.add(id);

@@ -34,21 +34,28 @@ changing anything.
     `automations.yaml`, `scripts.yaml` and `scenes.yaml` read as text (finds
     IDs in templates), plus every other config entry's data and options
     (helpers, listed only). Area targets come from `automations_with_area` /
-    `scripts_with_area`. Read only: nothing here writes a file, reloads,
+    `scripts_with_area`. Dashboards come from each one's own `async_load`
+    (`LOVELACE_DATA`), listed as kind `dashboard` with the URL path as
+    `item_id`. The parsed UI files are kept in `hass.data` and parsed again
+    only when a file's mtime or size changes. Read only: nothing here writes a file, reloads,
     or changes a config entry. `Reference.in_editor` marks the ones made
     in the editor (`/config/<kind>/edit/<item_id>`).
   - `websocket.py`: `move_device/preview` and `move_device/apply`, both
     `require_admin`.
   - `panel.py` + `frontend/move-device-panel.js`: the admin sidebar panel,
     one plain web component, no build step. It reads areas and devices from
-    `hass.areas` / `hass.devices`; the server makes every suggestion.
+    `hass.areas` / `hass.devices` and redraws only when those objects change
+    (never on state changes; while a text box has focus it waits for
+    `focusout`). Search redraws once typing pauses. The server makes every
+    suggestion. `tests/panel.test.mjs` covers this.
 - `tests/ha/`: pytest inside Home Assistant (`test_names.py` covers the pure
   rules). Tests point `hass.config.config_dir` at `tmp_path` so the UI-made
   files can be set up, and check a move leaves them byte for byte.
 
 ## Checks
 
-The shared checks below. No mypy and no Node tests. For panel changes run
+The shared checks below, plus `node --test tests/*.mjs` (the panel's redraw
+rules, with a stubbed DOM). No mypy. For panel changes run
 `node --check` on the script and look at it in a browser (Playwright is
 available) with a fake `hass` at desktop and phone width (390px) and in the
 dark theme.

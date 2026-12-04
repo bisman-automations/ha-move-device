@@ -476,3 +476,89 @@ async def test_config_flow_once(hass: HomeAssistant) -> None:
     assert result["reason"] == "single_instance_allowed"
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_dashboards_that_use_old_ids_are_listed(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    """A UI dashboard with a card for a renamed entity is listed, not edited."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    assert await async_setup_component(hass, "lovelace", {})
+    config = {"views": [{"cards": [{"type": "tile", "entity": "light.kitchen_lamp"}]}]}
+    await hass.data[LOVELACE_DATA].dashboards[None].async_save(config)
+
+    reply = await _ws(
+        hass,
+        hass_ws_client,
+        {
+            "type": "move_device/apply",
+            "area_id": home["office"].id,
+            "devices": [{"device_id": home["lamp"].id}],
+            "entities": [
+                {"entity_id": home["light"], "new_entity_id": "light.office_lamp"}
+            ],
+        },
+    )
+    assert reply["success"], reply
+    dashboards = [
+        ref for ref in reply["result"]["needs_updating"] if ref["kind"] == "dashboard"
+    ]
+    assert len(dashboards) == 1
+    assert dashboards[0]["name"] == "Overview"
+    assert dashboards[0]["item_id"] == "lovelace"
+    assert dashboards[0]["in_editor"] is True
+    assert dashboards[0]["renames"] == {home["light"]: "light.office_lamp"}
+    # The dashboard itself is untouched.
+    saved = await hass.data[LOVELACE_DATA].dashboards[None].async_load(False)
+    assert saved == config
+
+
+async def test_auto_generated_dashboard_is_not_listed(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    assert await async_setup_component(hass, "lovelace", {})
+    reply = await _ws(
+        hass,
+        hass_ws_client,
+        {
+            "type": "move_device/preview",
+            "device_ids": [home["lamp"].id],
+            "area_id": home["office"].id,
+        },
+    )
+    assert reply["success"], reply
+    assert all(ref["kind"] != "dashboard" for ref in reply["result"]["references"])
+
+
+async def test_ui_files_parsed_again_only_when_changed(
+    hass: HomeAssistant, hass_ws_client, home
+) -> None:
+    """A preview and the move after it don't parse unchanged files twice."""
+    from homeassistant.util import yaml as yaml_util
+
+    real = yaml_util.load_yaml
+    loads: list[str] = []
+
+    def _counting(path, *args, **kwargs):
+        loads.append(str(path))
+        return real(path, *args, **kwargs)
+
+    message = {
+        "type": "move_device/preview",
+        "device_ids": [home["lamp"].id],
+        "area_id": home["office"].id,
+    }
+    with patch.object(yaml_util, "load_yaml", _counting):
+        first = await _ws(hass, hass_ws_client, message)
+        parsed = len(loads)
+        assert parsed
+        second = await _ws(hass, hass_ws_client, message)
+        assert len(loads) == parsed
+        assert second["result"]["references"] == first["result"]["references"]
+
+        # Editing an automation is picked up.
+        path = home["path"] / "automations.yaml"
+        path.write_text(path.read_text() + "\n# edited\n")
+        await _ws(hass, hass_ws_client, message)
+        assert len(loads) > parsed
